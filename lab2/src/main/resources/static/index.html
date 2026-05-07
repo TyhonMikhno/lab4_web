@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Lab4 Mikhno KP-33</title>
+
+    <style>
+
+        body {
+            font-family: Arial, sans-serif;
+            margin: 30px;
+        }
+
+        button {
+            margin-right: 10px;
+            margin-top: 10px;
+            padding: 8px 14px;
+        }
+
+        .coin {
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            padding: 15px;
+            margin-top: 10px;
+            background: #f5f5f5;
+        }
+
+    </style>
+</head>
+
+<body>
+
+<h1>Lab4 Mikhno KP-33</h1>
+
+<p id="status">Not logged in</p>
+
+<button onclick="login()">
+    Login with Casdoor
+</button>
+
+<button onclick="getUser()">
+    Get User Info
+</button>
+
+<button onclick="connectWS()">
+    Connect WebSocket
+</button>
+
+<br><br>
+
+<select id="coinSelect">
+    <option>BTCUSDT</option>
+    <option>ETHUSDT</option>
+    <option>SOLUSDT</option>
+</select>
+
+<button onclick="subscribeCoin()">
+    Subscribe
+</button>
+
+<h2>Cryptocurrency Updates</h2>
+
+<div id="coins"></div>
+
+<h2>User Info</h2>
+
+<pre id="userInfo"></pre>
+
+<script src="https://cdn.jsdelivr.net/npm/protobufjs/dist/protobuf.min.js"></script>
+
+<script>
+
+    let socket;
+
+    let PriceUpdateType;
+
+    const subscribedCoins = {};
+
+    protobuf.load(
+        "price.proto",
+        function(err, root) {
+
+            if (err) {
+
+                console.error(err);
+
+                return;
+            }
+
+            PriceUpdateType =
+                root.lookupType(
+                    "crypto.PriceUpdate"
+                );
+
+            console.log("PROTO LOADED");
+        }
+    );
+
+    function login() {
+
+        window.location.href = "/login";
+    }
+
+function getUser() {
+
+    fetch("/user-info", {
+        credentials: "include"
+    })
+        .then(res => {
+
+            if (res.status === 401) {
+
+                document.getElementById(
+                    "status"
+                ).innerText = "Unauthorized";
+
+                return null;
+            }
+
+            return res.json();
+        })
+        .then(data => {
+
+            if (data) {
+
+                document.getElementById(
+                    "status"
+                ).innerText =
+                    "Logged in as " + data.name;
+
+                document.getElementById(
+                    "userInfo"
+                ).innerText =
+                    JSON.stringify(data, null, 2);
+            }
+        })
+        .catch(err => {
+
+            console.error(err);
+        });
+}
+
+    async function connectWS() {
+
+        const token = document.cookie
+            .split("; ")
+            .find(row => row.startsWith("token="))
+            ?.split("=")[1];
+
+        if (!token) {
+
+            alert("Token not found");
+
+            return;
+        }
+
+        socket = new WebSocket(
+            "wss://localhost:7443/ws/crypto?token=" + token
+        );
+
+        socket.binaryType = "arraybuffer";
+
+        socket.onopen = () => {
+
+            console.log("WS connected");
+
+            document.getElementById(
+                "status"
+            ).innerText =
+                "Connected to WebSocket";
+        };
+
+        socket.onclose = () => {
+
+            console.log("WS disconnected");
+
+            document.getElementById(
+                "status"
+            ).innerText =
+                "Disconnected";
+        };
+
+        socket.onerror = (err) => {
+
+            console.error(err);
+        };
+
+        socket.onmessage = async (event) => {
+
+            if (!PriceUpdateType) return;
+
+            const buffer =
+                new Uint8Array(event.data);
+
+            const decoded =
+                PriceUpdateType.decode(buffer);
+
+            console.log(decoded);
+
+            updateCoin(decoded);
+        };
+    }
+
+    function subscribeCoin() {
+
+        if (!socket ||
+            socket.readyState !== WebSocket.OPEN) {
+
+            alert("WebSocket not connected");
+
+            return;
+        }
+
+        const coin =
+            document.getElementById(
+                "coinSelect"
+            ).value;
+
+        socket.send(coin);
+
+        console.log(
+            "Subscribed to " + coin
+        );
+
+        if (!subscribedCoins[coin]) {
+
+            subscribedCoins[coin] = true;
+
+            createCoinCard(coin);
+        }
+    }
+
+    function createCoinCard(symbol) {
+
+        const div =
+            document.createElement("div");
+
+        div.className = "coin";
+
+        div.id = symbol;
+
+        div.innerHTML =
+            "<b>" + symbol + "</b><br>" +
+            "Waiting for updates...";
+
+        document.getElementById(
+            "coins"
+        ).appendChild(div);
+    }
+
+    function updateCoin(data) {
+
+        const div =
+            document.getElementById(
+                data.symbol
+            );
+
+        if (!div) return;
+
+        const date =
+            new Date(Number(data.timestamp));
+
+        const time =
+            date.toLocaleTimeString();
+
+        div.innerHTML =
+            "<b>" + data.symbol + "</b><br>" +
+            "Price: $" + data.price + "<br>" +
+            "Updated: " + time;
+    }
+
+    window.onload = function() {
+
+        const params =
+            new URLSearchParams(
+                window.location.search
+            );
+
+        if (params.get("logged") === "true") {
+
+            document.getElementById(
+                "status"
+            ).innerText = "Logged in";
+
+            window.history.replaceState(
+                {},
+                document.title,
+                "/"
+            );
+        }
+    };
+
+</script>
+
+</body>
+</html>
